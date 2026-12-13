@@ -1,0 +1,66 @@
+
+name: Build REDLINE for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Find project and build
+        shell: pwsh
+        run: |
+          $project = Get-ChildItem -Path . -Filter package.json -Recurse -File |
+            Where-Object {
+              $_.FullName -notmatch '\\node_modules\\' -and
+              (Get-Content $_.FullName -Raw | ConvertFrom-Json).scripts.'dist:win'
+            } |
+            Select-Object -First 1
+
+          if (!$project) {
+            throw "Projeto REDLINE não encontrado: package.json com script dist:win ausente."
+          }
+
+          $projectDir = $project.Directory.FullName
+
+          Write-Host "Projeto encontrado em: $projectDir"
+
+          Set-Location $projectDir
+
+          npm install --no-audit --no-fund
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao instalar dependências."
+          }
+
+          npm run dist:win
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Falha ao compilar o REDLINE."
+          }
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: REDLINE-Performance-Windows
+          path: '**/release/*.exe'
+          if-no-files-found: error
+          retention-days: 14
